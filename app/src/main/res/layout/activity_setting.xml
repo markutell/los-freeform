@@ -332,6 +332,108 @@
                 app:layout_constraintTop_toBottomOf="@id/s_useAppList"
                 android:textStyle="bold"/>
 
+
+            <LinearLayout
+                android:id="@+id/sidebarSettingsBlock"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="20dp"
+                android:orientation="vertical"
+                app:layout_constraintTop_toBottomOf="@id/s_forceShowIME"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="SIDEBAR SETTINGS"
+                    android:textSize="18sp"
+                    android:textStyle="bold"
+                    android:paddingBottom="8dp"/>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/s_sidebarEnabled"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Enable Sidebar"/>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/s_sidebarRight"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Posisi kanan"/>
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/s_sidebarAutoHide"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Auto hide panel"/>
+
+                <TextView android:id="@+id/tvSidebarOffset"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Jarak dari tepi: 16 dp"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarOffset"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="0" android:valueTo="80" android:stepSize="1"/>
+
+                <TextView android:id="@+id/tvSidebarVertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Posisi vertikal: 50%"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarVertical"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="0" android:valueTo="100" android:stepSize="1"/>
+
+                <TextView android:id="@+id/tvSidebarHeight"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Panjang handle: 64 dp"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarHeight"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="40" android:valueTo="120" android:stepSize="1"/>
+
+                <TextView android:id="@+id/tvSidebarTouch"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Area sentuh: 40 dp"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarTouch"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="24" android:valueTo="64" android:stepSize="1"/>
+
+                <TextView android:id="@+id/tvSidebarWidth"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Ketebalan visual: 5 dp"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarWidth"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="2" android:valueTo="12" android:stepSize="1"/>
+
+                <TextView android:id="@+id/tvSidebarPanel"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Lebar panel: 230 dp"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarPanel"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="160" android:valueTo="320" android:stepSize="1"/>
+
+                <TextView android:id="@+id/tvSidebarHandleOpacity"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Transparansi handle: 86%"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarHandleOpacity"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="0" android:valueTo="100" android:stepSize="1"/>
+
+                <TextView android:id="@+id/tvSidebarPanelOpacity"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Transparansi panel: 92%"/>
+                <com.google.android.material.slider.Slider
+                    android:id="@+id/sliderSidebarPanelOpacity"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:valueFrom="0" android:valueTo="100" android:stepSize="1"/>
+            </LinearLayout>
+
             <TextView
                 android:id="@+id/textView3"
                 style="@style/Widget.Material3.CardView.Elevated"
@@ -342,7 +444,7 @@
                 android:text="@string/launcher_might_need_to_be_restarted_twice_for_hooks_to_take_effect"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/s_forceShowIME" />
+                app:layout_constraintTop_toBottomOf="@id/sidebarSettingsBlock" />
         </androidx.constraintlayout.widget.ConstraintLayout>
     </LinearLayout>
 </ScrollView>

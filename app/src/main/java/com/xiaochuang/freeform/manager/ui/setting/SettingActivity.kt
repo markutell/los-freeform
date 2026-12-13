@@ -58,6 +58,7 @@ class SettingActivity : AppCompatActivity() {
         }
 
         initData()
+        initSidebarSettings()
     }
 
     private fun initData() {
@@ -179,6 +180,121 @@ class SettingActivity : AppCompatActivity() {
                 }
             })
         }
+    }
+
+
+    private fun initSidebarSettings() {
+        val b = binding ?: return
+        val prefs = getSharedPreferences("sidebar_settings", MODE_PRIVATE)
+
+        fun isRunning(): Boolean {
+            val manager = getSystemService(ACTIVITY_SERVICE) as android.app.ActivityManager
+            return manager.getRunningServices(Int.MAX_VALUE).any {
+                it.service.className ==
+                    com.xiaochuang.freeform.manager.sidebar.SidebarService::class.java.name
+            }
+        }
+
+        fun applySettings() {
+            if (isRunning()) {
+                startService(
+                    android.content.Intent(
+                        this,
+                        com.xiaochuang.freeform.manager.sidebar.SidebarService::class.java
+                    ).apply {
+                        action =
+                            com.xiaochuang.freeform.manager.sidebar.SidebarService.ACTION_APPLY_SETTINGS
+                    }
+                )
+            }
+        }
+
+        b.sSidebarEnabled.isChecked = isRunning()
+        b.sSidebarRight.isChecked = prefs.getBoolean("right_side", false)
+        b.sSidebarAutoHide.isChecked = prefs.getBoolean("auto_hide", true)
+
+        b.sSidebarEnabled.setOnCheckedChangeListener { _, enabled ->
+            val intent = android.content.Intent(
+                this,
+                com.xiaochuang.freeform.manager.sidebar.SidebarService::class.java
+            )
+            if (enabled) {
+                if (android.provider.Settings.canDrawOverlays(this)) {
+                    startService(intent)
+                } else {
+                    b.sSidebarEnabled.isChecked = false
+                    startActivity(
+                        android.content.Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:$packageName")
+                        )
+                    )
+                }
+            } else {
+                stopService(intent)
+            }
+        }
+
+        b.sSidebarRight.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("right_side", checked).apply()
+            applySettings()
+        }
+
+        b.sSidebarAutoHide.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean("auto_hide", checked).apply()
+        }
+
+        fun bindSlider(
+            slider: com.google.android.material.slider.Slider,
+            label: android.widget.TextView,
+            key: String,
+            default: Int,
+            title: String,
+            suffix: String = ""
+        ) {
+            slider.value = prefs.getInt(key, default).toFloat()
+
+            fun updateLabel(value: Float) {
+                label.text = "$title: ${value.toInt()}$suffix"
+            }
+            updateLabel(slider.value)
+
+            slider.addOnChangeListener { _, value, _ ->
+                updateLabel(value)
+            }
+
+            slider.addOnSliderTouchListener(
+                object : com.google.android.material.slider.Slider.OnSliderTouchListener {
+                    override fun onStartTrackingTouch(
+                        slider: com.google.android.material.slider.Slider
+                    ) {}
+
+                    override fun onStopTrackingTouch(
+                        slider: com.google.android.material.slider.Slider
+                    ) {
+                        prefs.edit().putInt(key, slider.value.toInt()).apply()
+                        applySettings()
+                    }
+                }
+            )
+        }
+
+        bindSlider(b.sliderSidebarOffset, b.tvSidebarOffset,
+            "edge_offset", 16, "Jarak dari tepi", " dp")
+        bindSlider(b.sliderSidebarVertical, b.tvSidebarVertical,
+            "vertical_position", 50, "Posisi vertikal", "%")
+        bindSlider(b.sliderSidebarHeight, b.tvSidebarHeight,
+            "handle_height", 64, "Panjang handle", " dp")
+        bindSlider(b.sliderSidebarTouch, b.tvSidebarTouch,
+            "touch_width", 40, "Area sentuh", " dp")
+        bindSlider(b.sliderSidebarWidth, b.tvSidebarWidth,
+            "visible_width", 5, "Ketebalan visual", " dp")
+        bindSlider(b.sliderSidebarPanel, b.tvSidebarPanel,
+            "panel_width", 230, "Lebar panel", " dp")
+        bindSlider(b.sliderSidebarHandleOpacity, b.tvSidebarHandleOpacity,
+            "handle_opacity", 86, "Transparansi handle", "%")
+        bindSlider(b.sliderSidebarPanelOpacity, b.tvSidebarPanelOpacity,
+            "panel_opacity", 92, "Transparansi panel", "%")
     }
 
     override fun onDestroy() {

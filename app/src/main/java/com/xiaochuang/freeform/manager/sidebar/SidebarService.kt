@@ -25,6 +25,10 @@ import kotlinx.coroutines.flow.first
 
 @AndroidEntryPoint
 class SidebarService : LifecycleService() {
+    companion object {
+        const val ACTION_APPLY_SETTINGS =
+            "com.xiaochuang.freeform.action.APPLY_SIDEBAR_SETTINGS"
+    }
 
     @Inject lateinit var repository: IReyamfRepository
 
@@ -47,9 +51,13 @@ class SidebarService : LifecycleService() {
     private val rightSide get() = prefs.getBoolean("right_side", false)
     private val autoHide get() = prefs.getBoolean("auto_hide", true)
     private val handleHeight get() = prefs.getInt("handle_height", 64)
-    private val handleWidth get() = prefs.getInt("handle_width", 5)
+    private val handleWidth get() = prefs.getInt("visible_width", prefs.getInt("handle_width", 5))
+    private val touchWidth get() = prefs.getInt("touch_width", 40)
     private val panelWidth get() = prefs.getInt("panel_width", 230)
-    private val opacity get() = prefs.getInt("opacity", 235)
+    private val edgeOffset get() = prefs.getInt("edge_offset", 16)
+    private val verticalPosition get() = prefs.getInt("vertical_position", 50)
+    private val handleOpacity get() = prefs.getInt("handle_opacity", 86)
+    private val opacity get() = prefs.getInt("panel_opacity", 92)
 
     private val params by lazy {
         WindowManager.LayoutParams(
@@ -94,14 +102,13 @@ class SidebarService : LifecycleService() {
         }
 
         handle = View(this).apply {
-            background = bg(Color.WHITE, 8)
-            alpha = 0.85f
+            setBackgroundColor(Color.TRANSPARENT)
             setOnTouchListener(DragListener())
         }
 
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = bg(Color.argb(opacity, 30, 30, 38), 18)
+            background = bg(Color.argb(opacity * 255 / 100, 30, 30, 38), 18)
             setPadding(dp(10), dp(10), dp(10), dp(10))
             visibility = View.GONE
         }
@@ -142,10 +149,18 @@ class SidebarService : LifecycleService() {
 
     private fun updateHandle() {
         handle.layoutParams = LinearLayout.LayoutParams(
-            dp(handleWidth),
+            dp(touchWidth),
             dp(handleHeight)
         )
-        handle.alpha = prefs.getInt("handle_alpha", 220) / 255f
+
+        val empty = (touchWidth - handleWidth).coerceAtLeast(0)
+        val left = if (rightSide) empty else 0
+        val right = if (rightSide) 0 else empty
+
+        handle.background = android.graphics.drawable.InsetDrawable(
+            bg(Color.WHITE, 8), dp(left), 0, dp(right), 0
+        )
+        handle.alpha = handleOpacity / 100f
     }
 
     private fun updateSide() {
@@ -163,6 +178,10 @@ class SidebarService : LifecycleService() {
             root.addView(panel, panelParams)
             params.gravity = Gravity.START or Gravity.CENTER_VERTICAL
         }
+
+        params.x = dp(edgeOffset)
+        val screenHeight = resources.displayMetrics.heightPixels
+        params.y = ((verticalPosition - 50) / 100f * screenHeight).toInt()
 
         if (attached) {
             try {
@@ -512,6 +531,16 @@ class SidebarService : LifecycleService() {
         startId: Int
     ): Int {
         super.onStartCommand(intent, flags, startId)
+
+        if (intent?.action == ACTION_APPLY_SETTINGS && attached) {
+            updateHandle()
+            panel.layoutParams = LinearLayout.LayoutParams(
+                dp(panelWidth), dp(390)
+            ).apply { marginStart = dp(7) }
+            panel.background = bg(Color.argb(opacity * 255 / 100, 30, 30, 38), 18)
+            updateSide()
+        }
+
         return START_STICKY
     }
 
