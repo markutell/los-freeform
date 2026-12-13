@@ -501,14 +501,19 @@ class SidebarService : LifecycleService() {
         private var initialX = 0
         private var initialY = 0
         private var moved = false
-        private var longPressed = false
+        private var gestureTriggered = false
+        private var gestureMode = "double_tap"
+
+        private var lastTapTime = 0L
+        private var lastTapX = 0f
+        private var lastTapY = 0f
 
         private val touchHandler =
             android.os.Handler(android.os.Looper.getMainLooper())
 
         private val longPressAction = Runnable {
-            if (!moved) {
-                longPressed = true
+            if (!moved && gestureMode == "long_press") {
+                gestureTriggered = true
                 togglePanel()
             }
         }
@@ -520,11 +525,21 @@ class SidebarService : LifecycleService() {
                     startY = event.rawY
                     initialX = params.x
                     initialY = params.y
+
                     moved = false
-                    longPressed = false
+                    gestureTriggered = false
+
+                    gestureMode = prefs.getString(
+                        "activation_gesture",
+                        "double_tap"
+                    ) ?: "double_tap"
 
                     touchHandler.removeCallbacks(longPressAction)
-                    touchHandler.postDelayed(longPressAction, 500L)
+
+                    if (gestureMode == "long_press") {
+                        touchHandler.postDelayed(longPressAction, 500L)
+                    }
+
                     return true
                 }
 
@@ -532,12 +547,39 @@ class SidebarService : LifecycleService() {
                     val dx = (event.rawX - startX).toInt()
                     val dy = (event.rawY - startY).toInt()
 
+                    val threshold = dp(35)
+
+                    // Swipe ke arah tengah layar.
+                    if (gestureMode == "swipe" && !moved) {
+                        val swipeInward =
+                            if (rightSide) dx < -threshold
+                            else dx > threshold
+
+                        if (swipeInward) {
+                            gestureTriggered = true
+                            touchHandler.removeCallbacks(longPressAction)
+                            togglePanel()
+                            return true
+                        }
+
+                        // Gerakan horizontal menuju tengah belum dianggap drag.
+                        val movingInward =
+                            if (rightSide) dx < -dp(5)
+                            else dx > dp(5)
+
+                        if (movingInward && abs(dy) <= dp(5)) {
+                            return true
+                        }
+                    }
+
                     if (abs(dx) > dp(5) || abs(dy) > dp(5)) {
                         moved = true
                         touchHandler.removeCallbacks(longPressAction)
                     }
 
-                    if (moved) {
+                    // Gerakan selain swipe pemanggilan tetap bisa
+                    // digunakan untuk memindahkan posisi handle.
+                    if (moved && !gestureTriggered) {
                         params.x = initialX + if (rightSide) -dx else dx
                         params.y = initialY + dy
 
@@ -547,15 +589,45 @@ class SidebarService : LifecycleService() {
                             } catch (_: Exception) {}
                         }
                     }
+
                     return true
                 }
 
-                MotionEvent.ACTION_UP,
+                MotionEvent.ACTION_UP -> {
+                    touchHandler.removeCallbacks(longPressAction)
+
+                    if (!moved && !gestureTriggered &&
+                        gestureMode == "double_tap"
+                    ) {
+                        val now = event.eventTime
+                        val distance = kotlin.math.hypot(
+                            (event.rawX - lastTapX).toDouble(),
+                            (event.rawY - lastTapY).toDouble()
+                        )
+
+                        if (
+                            lastTapTime > 0L &&
+                            now - lastTapTime <= 350L &&
+                            distance <= dp(40)
+                        ) {
+                            lastTapTime = 0L
+                            togglePanel()
+                        } else {
+                            lastTapTime = now
+                            lastTapX = event.rawX
+                            lastTapY = event.rawY
+                        }
+                    }
+
+                    return true
+                }
+
                 MotionEvent.ACTION_CANCEL -> {
                     touchHandler.removeCallbacks(longPressAction)
                     return true
                 }
             }
+
             return true
         }
     }

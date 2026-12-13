@@ -369,6 +369,40 @@
                     android:layout_height="wrap_content"
                     android:text="Auto hide panel"/>
 
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Gesture pemanggilan sidebar"
+                    android:textStyle="bold"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="4dp"/>
+
+                <RadioGroup
+                    android:id="@+id/rgSidebarGesture"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <RadioButton
+                        android:id="@+id/rbSidebarDoubleTap"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Double Tap"
+                        android:checked="true"/>
+
+                    <RadioButton
+                        android:id="@+id/rbSidebarLongPress"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Long Press"/>
+
+                    <RadioButton
+                        android:id="@+id/rbSidebarSwipe"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Swipe ke arah tengah layar"/>
+                </RadioGroup>
+
                 <TextView android:id="@+id/tvSidebarOffset"
                     android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:text="Jarak dari tepi: 16 dp"/>

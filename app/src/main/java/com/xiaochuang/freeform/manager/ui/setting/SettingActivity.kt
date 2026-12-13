@@ -244,6 +244,28 @@ class SettingActivity : AppCompatActivity() {
             prefs.edit().putBoolean("auto_hide", checked).apply()
         }
 
+        // Gesture pemanggilan sidebar
+        when (prefs.getString("activation_gesture", "double_tap")) {
+            "long_press" -> b.rbSidebarLongPress.isChecked = true
+            "swipe" -> b.rbSidebarSwipe.isChecked = true
+            else -> b.rbSidebarDoubleTap.isChecked = true
+        }
+
+        b.rgSidebarGesture.setOnCheckedChangeListener { _, checkedId ->
+            val gesture = when (checkedId) {
+                R.id.rbSidebarLongPress -> "long_press"
+                R.id.rbSidebarSwipe -> "swipe"
+                else -> "double_tap"
+            }
+
+            prefs.edit()
+                .putString("activation_gesture", gesture)
+                .apply()
+
+            // Listener membaca preference langsung saat disentuh.
+            // Tidak perlu restart service.
+        }
+
         fun bindSlider(
             slider: com.google.android.material.slider.Slider,
             label: android.widget.TextView,
