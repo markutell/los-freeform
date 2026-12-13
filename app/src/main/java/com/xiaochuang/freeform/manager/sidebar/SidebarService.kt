@@ -2,42 +2,54 @@ package com.xiaochuang.freeform.manager.sidebar
 
 import android.graphics.Color
 import android.graphics.PixelFormat
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.os.IBinder
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.TextView
-import android.widget.Toast
+import android.widget.*
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.xiaochuang.freeform.common.model.AppInfo
 import com.xiaochuang.freeform.manager.core.domain.repository.IReyamfRepository
 import com.xiaochuang.freeform.manager.services.YAMFManagerProxy
+import com.xiaochuang.freeform.xposed.IAppListCallback
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 
 @AndroidEntryPoint
 class SidebarService : LifecycleService() {
 
-    @Inject
-    lateinit var repository: IReyamfRepository
+    @Inject lateinit var repository: IReyamfRepository
 
     private lateinit var wm: WindowManager
     private lateinit var root: LinearLayout
-    private lateinit var handle: TextView
+    private lateinit var handle: View
     private lateinit var panel: LinearLayout
+    private lateinit var content: LinearLayout
+    private lateinit var header: LinearLayout
 
     private var attached = false
     private var expanded = false
+    private var settingsMode = false
+    private var choosingApp = false
+
+    private val prefs by lazy {
+        getSharedPreferences("sidebar_settings", MODE_PRIVATE)
+    }
+
+    private val rightSide get() = prefs.getBoolean("right_side", false)
+    private val autoHide get() = prefs.getBoolean("auto_hide", true)
+    private val handleHeight get() = prefs.getInt("handle_height", 64)
+    private val handleWidth get() = prefs.getInt("handle_width", 5)
+    private val panelWidth get() = prefs.getInt("panel_width", 230)
+    private val opacity get() = prefs.getInt("opacity", 235)
 
     private val params by lazy {
         WindowManager.LayoutParams(
@@ -48,99 +60,168 @@ class SidebarService : LifecycleService() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            x = 0
-            y = 0
+            gravity = (if (rightSide) Gravity.END else Gravity.START) or Gravity.CENTER_VERTICAL
         }
     }
 
-    override fun onBind(intent: android.content.Intent): IBinder? {
-        super.onBind(intent)
-        return null
-    }
+    private fun dp(v: Int) =
+        (v * resources.displayMetrics.density).toInt()
 
-    override fun onCreate() {
-        super.onCreate()
-
-        if (!android.provider.Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Overlay permission diperlukan", Toast.LENGTH_LONG).show()
-            stopSelf()
-            return
-        }
-
-        wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        createSidebar()
-        loadFavorites()
-    }
-
-    private fun dp(value: Int): Int =
-        (value * resources.displayMetrics.density).toInt()
-
-    private fun background(color: Int, radius: Int): GradientDrawable =
+    private fun bg(color: Int, radius: Int = 12) =
         GradientDrawable().apply {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
         }
 
-    private fun createSidebar() {
+    override fun onCreate() {
+        super.onCreate()
+
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "Izinkan Display over other apps", Toast.LENGTH_LONG).show()
+            stopSelf()
+            return
+        }
+
+        wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        buildSidebar()
+        loadFavorites()
+    }
+
+    private fun buildSidebar() {
         root = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
 
-        handle = TextView(this).apply {
-            text = "❮"
-            textSize = 18f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            background = background(Color.rgb(45, 45, 55), 12)
-            setPadding(dp(10), dp(18), dp(10), dp(18))
-            setOnClickListener { togglePanel() }
+        handle = View(this).apply {
+            background = bg(Color.WHITE, 8)
+            alpha = 0.85f
+            setOnTouchListener(DragListener())
         }
 
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = background(Color.rgb(35, 35, 42), 18)
-            setPadding(dp(10), dp(12), dp(10), dp(12))
+            background = bg(Color.argb(opacity, 30, 30, 38), 18)
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             visibility = View.GONE
+        }
+
+        header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
         }
 
         root.addView(handle)
         root.addView(
             panel,
-            LinearLayout.LayoutParams(dp(190), dp(300)).apply {
-                marginStart = dp(6)
+            LinearLayout.LayoutParams(dp(panelWidth), dp(390)).apply {
+                marginStart = dp(7)
             }
         )
 
-        handle.setOnTouchListener(DragListener())
+        panel.addView(header)
+        panel.addView(
+            content,
+            LinearLayout.LayoutParams(-1, 0, 1f)
+        )
 
         try {
             wm.addView(root, params)
             attached = true
+            updateHandle()
+            updateSide()
         } catch (e: Exception) {
-            Toast.makeText(this, "Gagal membuat sidebar: ${e.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Sidebar: ${e.message}", Toast.LENGTH_LONG).show()
             stopSelf()
+        }
+    }
+
+    private fun updateHandle() {
+        handle.layoutParams = LinearLayout.LayoutParams(
+            dp(handleWidth),
+            dp(handleHeight)
+        )
+        handle.alpha = prefs.getInt("handle_alpha", 220) / 255f
+    }
+
+    private fun updateSide() {
+        root.removeAllViews()
+
+        val panelParams = LinearLayout.LayoutParams(dp(panelWidth), dp(390))
+            .apply { marginStart = dp(7) }
+
+        if (rightSide) {
+            root.addView(panel, panelParams)
+            root.addView(handle)
+            params.gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        } else {
+            root.addView(handle)
+            root.addView(panel, panelParams)
+            params.gravity = Gravity.START or Gravity.CENTER_VERTICAL
+        }
+
+        if (attached) {
+            try {
+                wm.updateViewLayout(root, params)
+            } catch (_: Exception) {}
         }
     }
 
     private fun togglePanel() {
         expanded = !expanded
         panel.visibility = if (expanded) View.VISIBLE else View.GONE
-        handle.text = if (expanded) "❯" else "❮"
+        if (expanded) {
+            settingsMode = false
+            choosingApp = false
+            loadFavorites()
+        }
+    }
+
+    private fun button(text: String, action: () -> Unit): TextView =
+        TextView(this).apply {
+            this.text = text
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setOnClickListener { action() }
+        }
+
+    private fun makeHeader(title: String) {
+        header.removeAllViews()
+
+        header.addView(
+            TextView(this).apply {
+                text = title
+                textSize = 16f
+                setTextColor(Color.WHITE)
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            },
+            LinearLayout.LayoutParams(0, -2, 1f)
+        )
+
+        header.addView(button("＋") {
+            showAppPicker()
+        })
+
+        header.addView(button("⚙") {
+            showSettings()
+        })
     }
 
     private fun loadFavorites() {
+        if (!::content.isInitialized) return
+
         lifecycleScope.launch {
             try {
-                val favorites = withContext(Dispatchers.IO) {
-                    repository.getAppInfoList().let { flow ->
-                        var result = emptyList<AppInfo>()
-                        flow.collect { result = it }
-                        result
-                    }
+                val apps = withContext(Dispatchers.IO) {
+                    repository.getAppInfoList().first()
                 }
-                showFavorites(favorites)
+                showFavorites(apps)
             } catch (e: Exception) {
                 Toast.makeText(
                     this@SidebarService,
@@ -152,93 +233,233 @@ class SidebarService : LifecycleService() {
     }
 
     private fun showFavorites(apps: List<AppInfo>) {
-        panel.removeAllViews()
-
-        val title = TextView(this).apply {
-            text = "Favorite apps"
-            textSize = 16f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            setPadding(dp(4), dp(4), dp(4), dp(12))
-        }
-        panel.addView(title)
-
-        val scroll = ScrollView(this)
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        settingsMode = false
+        choosingApp = false
+        makeHeader("Favorites")
+        content.removeAllViews()
 
         if (apps.isEmpty()) {
-            list.addView(TextView(this).apply {
-                text = "Belum ada favorit.\nLong-press aplikasi di App List untuk menambah."
-                textSize = 12f
+            content.addView(TextView(this).apply {
+                text = "Belum ada aplikasi.\nTekan + untuk menambahkan."
+                textSize = 13f
                 setTextColor(Color.LTGRAY)
-                setPadding(dp(6), dp(12), dp(6), dp(12))
+                setPadding(dp(5), dp(15), dp(5), dp(15))
             })
         }
 
         apps.forEach { app ->
-            val item = LinearLayout(this).apply {
+            val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(6), dp(9), dp(6), dp(9))
-                background = background(Color.TRANSPARENT, 8)
+                setPadding(dp(5), dp(8), dp(5), dp(8))
             }
 
-            val icon = TextView(this).apply {
-                gravity = Gravity.CENTER
-                text = "●"
-                textSize = 20f
-                setTextColor(Color.WHITE)
-            }
-
-            try {
-                icon.background = app.activityInfo.loadIcon(packageManager)
-                icon.text = ""
-            } catch (_: Exception) {
-                // Fallback icon
+            val icon = ImageView(this).apply {
+                try {
+                    setImageDrawable(app.activityInfo.loadIcon(packageManager))
+                } catch (_: Exception) {}
             }
 
             val label = TextView(this).apply {
-                text = app.activityInfo.loadLabel(packageManager).toString()
+                text = try {
+                    app.activityInfo.loadLabel(packageManager).toString()
+                } catch (_: Exception) {
+                    "Application"
+                }
                 textSize = 13f
-                setTextColor(Color.WHITE)
                 maxLines = 1
-                setPadding(dp(10), 0, 0, 0)
+                setTextColor(Color.WHITE)
+                setPadding(dp(9), 0, 0, 0)
             }
 
-            item.addView(icon, LinearLayout.LayoutParams(dp(32), dp(32)))
-            item.addView(
-                label,
-                LinearLayout.LayoutParams(0, -2, 1f)
-            )
+            row.addView(icon, LinearLayout.LayoutParams(dp(34), dp(34)))
+            row.addView(label, LinearLayout.LayoutParams(0, -2, 1f))
 
-            item.setOnClickListener {
+            row.addView(button("×") {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    repository.deleteAppInfo(app)
+                    delay(150)
+                    withContext(Dispatchers.Main) {
+                        loadFavorites()
+                    }
+                }
+            })
+
+            row.setOnClickListener {
                 try {
                     YAMFManagerProxy.createWindowUserspace(app)
-                    togglePanel()
+                    if (autoHide) togglePanel()
                 } catch (e: Exception) {
                     Toast.makeText(this, "Gagal membuka aplikasi", Toast.LENGTH_SHORT).show()
                 }
             }
 
-            item.setOnLongClickListener {
-                lifecycleScope.launch(Dispatchers.IO) {
-                    repository.deleteAppInfo(app)
-                    loadFavorites()
+            content.addView(row)
+        }
+    }
+
+    private fun showAppPicker() {
+        choosingApp = true
+        settingsMode = false
+        makeHeader("Tambah aplikasi")
+        content.removeAllViews()
+
+        val progress = TextView(this).apply {
+            text = "Memuat aplikasi..."
+            setTextColor(Color.WHITE)
+            setPadding(dp(5), dp(12), dp(5), dp(12))
+        }
+        content.addView(progress)
+
+        YAMFManagerProxy.getAppListAsync(object : IAppListCallback.Stub() {
+
+            override fun onAppListReceived(appList: MutableList<AppInfo>) {
+                lifecycleScope.launch(Dispatchers.Main) {
+                    if (!choosingApp) return@launch
+
+                    content.removeAllViews()
+
+                    val scroll = ScrollView(this@SidebarService)
+                    val list = LinearLayout(this@SidebarService).apply {
+                        orientation = LinearLayout.VERTICAL
+                    }
+
+                    appList.sortedBy {
+                        try {
+                            it.activityInfo.loadLabel(packageManager).toString().lowercase()
+                        } catch (_: Exception) {
+                            ""
+                        }
+                    }.forEach { app ->
+
+                        val row = TextView(this@SidebarService).apply {
+                            text = try {
+                                "＋  " + app.activityInfo.loadLabel(packageManager)
+                            } catch (_: Exception) {
+                                "＋  Application"
+                            }
+                            textSize = 13f
+                            setTextColor(Color.WHITE)
+                            setPadding(dp(7), dp(11), dp(7), dp(11))
+                        }
+
+                        row.setOnClickListener {
+                            lifecycleScope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        repository.insertAppInfo(app)
+                                    }
+                                    Toast.makeText(
+                                        this@SidebarService,
+                                        "Favorit ditambahkan",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    choosingApp = false
+                                    loadFavorites()
+                                } catch (e: Exception) {
+                                    Toast.makeText(
+                                        this@SidebarService,
+                                        "Gagal menambahkan: ${e.message}",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                }
+                            }
+                        }
+
+                        list.addView(row)
+                    }
+
+                    scroll.addView(list)
+                    content.addView(
+                        scroll,
+                        LinearLayout.LayoutParams(-1, -1)
+                    )
                 }
-                Toast.makeText(this, "Favorit dihapus", Toast.LENGTH_SHORT).show()
-                true
             }
 
-            list.addView(item)
+            override fun onAppListFinished() {
+                lifecycleScope.launch(Dispatchers.Main) {
+                    if (content.childCount == 1 &&
+                        content.getChildAt(0) === progress
+                    ) {
+                        progress.text = "Daftar aplikasi kosong atau gagal dimuat."
+                    }
+                }
+            }
+        })
+    }
+
+    private fun showSettings() {
+        settingsMode = true
+        choosingApp = false
+        makeHeader("Sidebar Settings")
+        content.removeAllViews()
+
+        fun option(name: String, value: String, action: () -> Unit) {
+            content.addView(TextView(this).apply {
+                text = "$name\n$value"
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                setPadding(dp(7), dp(10), dp(7), dp(10))
+                setOnClickListener { action() }
+            })
         }
 
-        scroll.addView(list)
-        panel.addView(
-            scroll,
-            LinearLayout.LayoutParams(-1, 0, 1f)
-        )
+        option("Posisi", if (rightSide) "Kanan" else "Kiri") {
+            prefs.edit().putBoolean("right_side", !rightSide).apply()
+            updateSide()
+            showSettings()
+        }
+
+        option("Panjang handle", "$handleHeight dp") {
+            val next = when (handleHeight) {
+                48 -> 64
+                64 -> 80
+                else -> 48
+            }
+            prefs.edit().putInt("handle_height", next).apply()
+            updateHandle()
+            showSettings()
+        }
+
+        option("Ketebalan handle", "$handleWidth dp") {
+            val next = if (handleWidth == 5) 7 else if (handleWidth == 7) 9 else 5
+            prefs.edit().putInt("handle_width", next).apply()
+            updateHandle()
+            showSettings()
+        }
+
+        option("Lebar panel", "$panelWidth dp") {
+            val next = when (panelWidth) {
+                190 -> 230
+                230 -> 260
+                else -> 190
+            }
+            prefs.edit().putInt("panel_width", next).apply()
+            updateSide()
+            showSettings()
+        }
+
+        option("Transparansi", "${opacity * 100 / 255}%") {
+            val next = when (opacity) {
+                180 -> 215
+                215 -> 245
+                else -> 180
+            }
+            prefs.edit().putInt("opacity", next).apply()
+            panel.background = bg(Color.argb(next, 30, 30, 38), 18)
+            showSettings()
+        }
+
+        option("Auto hide", if (autoHide) "Aktif" else "Nonaktif") {
+            prefs.edit().putBoolean("auto_hide", !autoHide).apply()
+            showSettings()
+        }
+
+        content.addView(button("← Kembali") {
+            settingsMode = false
+            loadFavorites()
+        })
     }
 
     private inner class DragListener : View.OnTouchListener {
@@ -248,7 +469,7 @@ class SidebarService : LifecycleService() {
         private var initialY = 0
         private var moved = false
 
-        override fun onTouch(view: View, event: MotionEvent): Boolean {
+        override fun onTouch(v: View, event: MotionEvent): Boolean {
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     startX = event.rawX
@@ -265,7 +486,7 @@ class SidebarService : LifecycleService() {
 
                     if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
 
-                    params.x = initialX + dx
+                    params.x = initialX + if (rightSide) -dx else dx
                     params.y = initialY + dy
 
                     if (attached) {
