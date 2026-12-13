@@ -487,6 +487,7 @@ class SidebarService : LifecycleService() {
         private var initialX = 0
         private var initialY = 0
         private var moved = false
+        private var lastTapTime = 0L
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             when (event.action) {
@@ -503,7 +504,10 @@ class SidebarService : LifecycleService() {
                     val dx = (event.rawX - startX).toInt()
                     val dy = (event.rawY - startY).toInt()
 
-                    if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
+                    if (abs(dx) > dp(5) || abs(dy) > dp(5)) {
+                        moved = true
+                        lastTapTime = 0L
+                    }
 
                     params.x = initialX + if (rightSide) -dx else dx
                     params.y = initialY + dy
@@ -517,7 +521,23 @@ class SidebarService : LifecycleService() {
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    if (!moved) togglePanel()
+                    if (!moved) {
+                        val now = android.os.SystemClock.uptimeMillis()
+
+                        if (lastTapTime != 0L &&
+                            now - lastTapTime <= 350L
+                        ) {
+                            lastTapTime = 0L
+                            togglePanel()
+                        } else {
+                            lastTapTime = now
+                        }
+                    }
+                    return true
+                }
+
+                MotionEvent.ACTION_CANCEL -> {
+                    moved = false
                     return true
                 }
             }
