@@ -330,32 +330,54 @@ class SidebarService : LifecycleService() {
         }
         content.addView(progress)
 
+        val receivedApps = linkedMapOf<String, AppInfo>()
+
         YAMFManagerProxy.getAppListAsync(object : IAppListCallback.Stub() {
 
             override fun onAppListReceived(appList: MutableList<AppInfo>) {
+                synchronized(receivedApps) {
+                    appList.forEach { app ->
+                        val key = "${app.activityInfo.packageName}:${app.activityInfo.name}:${app.userId}"
+                        receivedApps[key] = app
+                    }
+                }
+            }
+
+            override fun onAppListFinished() {
                 lifecycleScope.launch(Dispatchers.Main) {
                     if (!choosingApp) return@launch
 
+                    val apps = synchronized(receivedApps) {
+                        receivedApps.values.toList()
+                    }
+
                     content.removeAllViews()
+
+                    if (apps.isEmpty()) {
+                        progress.text = "Tidak ada aplikasi yang diterima."
+                        content.addView(progress)
+                        return@launch
+                    }
 
                     val scroll = ScrollView(this@SidebarService)
                     val list = LinearLayout(this@SidebarService).apply {
                         orientation = LinearLayout.VERTICAL
                     }
 
-                    appList.sortedBy {
+                    apps.sortedBy {
                         try {
-                            it.activityInfo.loadLabel(packageManager).toString().lowercase()
+                            it.activityInfo.loadLabel(packageManager)
+                                .toString().lowercase()
                         } catch (_: Exception) {
-                            ""
+                            it.activityInfo.packageName.lowercase()
                         }
                     }.forEach { app ->
 
                         val row = TextView(this@SidebarService).apply {
                             text = try {
-                                "＋  " + app.activityInfo.loadLabel(packageManager)
+                                "＋  ${app.activityInfo.loadLabel(packageManager)}"
                             } catch (_: Exception) {
-                                "＋  Application"
+                                "＋  ${app.activityInfo.packageName}"
                             }
                             textSize = 13f
                             setTextColor(Color.WHITE)
@@ -363,19 +385,24 @@ class SidebarService : LifecycleService() {
                         }
 
                         row.setOnClickListener {
+                            row.isEnabled = false
+
                             lifecycleScope.launch {
                                 try {
-                                    withContext(Dispatchers.IO) {
-                                        repository.insertAppInfo(app)
-                                    }
+                                    repository.insertAppInfo(app)
+
+                                    delay(700)
+
                                     Toast.makeText(
                                         this@SidebarService,
                                         "Favorit ditambahkan",
                                         Toast.LENGTH_SHORT
                                     ).show()
+
                                     choosingApp = false
                                     loadFavorites()
                                 } catch (e: Exception) {
+                                    row.isEnabled = true
                                     Toast.makeText(
                                         this@SidebarService,
                                         "Gagal menambahkan: ${e.message}",
@@ -389,20 +416,7 @@ class SidebarService : LifecycleService() {
                     }
 
                     scroll.addView(list)
-                    content.addView(
-                        scroll,
-                        LinearLayout.LayoutParams(-1, -1)
-                    )
-                }
-            }
-
-            override fun onAppListFinished() {
-                lifecycleScope.launch(Dispatchers.Main) {
-                    if (content.childCount == 1 &&
-                        content.getChildAt(0) === progress
-                    ) {
-                        progress.text = "Daftar aplikasi kosong atau gagal dimuat."
-                    }
+                    content.addView(scroll, LinearLayout.LayoutParams(-1, -1))
                 }
             }
         })
@@ -487,7 +501,17 @@ class SidebarService : LifecycleService() {
         private var initialX = 0
         private var initialY = 0
         private var moved = false
-        private var lastTapTime = 0L
+        private var longPressed = false
+
+        private val touchHandler =
+            android.os.Handler(android.os.Looper.getMainLooper())
+
+        private val longPressAction = Runnable {
+            if (!moved) {
+                longPressed = true
+                togglePanel()
+            }
+        }
 
         override fun onTouch(v: View, event: MotionEvent): Boolean {
             when (event.action) {
@@ -497,6 +521,10 @@ class SidebarService : LifecycleService() {
                     initialX = params.x
                     initialY = params.y
                     moved = false
+                    longPressed = false
+
+                    touchHandler.removeCallbacks(longPressAction)
+                    touchHandler.postDelayed(longPressAction, 500L)
                     return true
                 }
 
@@ -506,38 +534,25 @@ class SidebarService : LifecycleService() {
 
                     if (abs(dx) > dp(5) || abs(dy) > dp(5)) {
                         moved = true
-                        lastTapTime = 0L
+                        touchHandler.removeCallbacks(longPressAction)
                     }
 
-                    params.x = initialX + if (rightSide) -dx else dx
-                    params.y = initialY + dy
+                    if (moved) {
+                        params.x = initialX + if (rightSide) -dx else dx
+                        params.y = initialY + dy
 
-                    if (attached) {
-                        try {
-                            wm.updateViewLayout(root, params)
-                        } catch (_: Exception) {}
-                    }
-                    return true
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) {
-                        val now = android.os.SystemClock.uptimeMillis()
-
-                        if (lastTapTime != 0L &&
-                            now - lastTapTime <= 350L
-                        ) {
-                            lastTapTime = 0L
-                            togglePanel()
-                        } else {
-                            lastTapTime = now
+                        if (attached) {
+                            try {
+                                wm.updateViewLayout(root, params)
+                            } catch (_: Exception) {}
                         }
                     }
                     return true
                 }
 
+                MotionEvent.ACTION_UP,
                 MotionEvent.ACTION_CANCEL -> {
-                    moved = false
+                    touchHandler.removeCallbacks(longPressAction)
                     return true
                 }
             }
