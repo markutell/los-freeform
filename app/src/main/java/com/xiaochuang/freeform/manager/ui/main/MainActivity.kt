@@ -1,5 +1,6 @@
 package com.xiaochuang.freeform.manager.ui.main
 
+import android.app.ActivityManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -26,6 +27,7 @@ import com.xiaochuang.freeform.common.model.Config
 import com.xiaochuang.freeform.common.runMain
 import com.xiaochuang.freeform.databinding.ActivityMainBinding
 import com.xiaochuang.freeform.manager.applist.AppListWindow
+import com.xiaochuang.freeform.manager.sidebar.SidebarService
 import com.xiaochuang.freeform.manager.services.YAMFManagerProxy
 import com.xiaochuang.freeform.manager.ui.setting.SettingActivity
 import com.xiaochuang.freeform.manager.utils.TipUtil
@@ -153,7 +155,41 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.menu_main, menu)
+        menu?.findItem(R.id.toggle_sidebar)?.title =
+            if (isSidebarRunning()) "Sembunyikan Sidebar" else "Tampilkan Sidebar"
         return true
+    }
+
+    private fun isSidebarRunning(): Boolean {
+        val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        return manager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == SidebarService::class.java.name
+        }
+    }
+
+    private fun toggleSidebar() {
+        val intent = Intent(this, SidebarService::class.java)
+
+        if (isSidebarRunning()) {
+            stopService(intent)
+            Toast.makeText(this, "Sidebar disembunyikan", Toast.LENGTH_SHORT).show()
+        } else {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Izinkan Display over other apps terlebih dahulu", Toast.LENGTH_LONG).show()
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                return
+            }
+
+            startService(intent)
+            Toast.makeText(this, "Sidebar ditampilkan", Toast.LENGTH_SHORT).show()
+        }
+
+        invalidateOptionsMenu()
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
@@ -164,6 +200,10 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.open_app_list -> {
                 startService(Intent(this, AppListWindow::class.java))
+                true
+            }
+            R.id.toggle_sidebar -> {
+                toggleSidebar()
                 true
             }
             R.id.settings -> {
