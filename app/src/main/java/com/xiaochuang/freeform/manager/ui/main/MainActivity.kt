@@ -153,10 +153,29 @@ class MainActivity : AppCompatActivity() {
         binding?.tvBuildType?.text = BuildConfig.BUILD_TYPE
     }
 
+
+    private fun startSidebarAutomatically() {
+        if (!Settings.canDrawOverlays(this)) return
+        if (isSidebarRunning()) return
+
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                this,
+                Intent(this, SidebarService::class.java)
+            )
+            Log.i(TAG, "Automatic sidebar startup requested")
+        } catch (e: Exception) {
+            Log.e(TAG, "Automatic sidebar startup failed", e)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startSidebarAutomatically()
+    }
+
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
         menuInflater.inflate(R.menu.menu_main, menu)
-        menu?.findItem(R.id.toggle_sidebar)?.title =
-            if (isSidebarRunning()) "Sembunyikan Sidebar" else "Tampilkan Sidebar"
         return true
     }
 
@@ -167,38 +186,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun toggleSidebar() {
-        val intent = Intent(this, SidebarService::class.java)
-        val prefs = getSharedPreferences("sidebar_settings", MODE_PRIVATE)
-
-        if (isSidebarRunning()) {
-            prefs.edit().putBoolean("sidebar_enabled", false).apply()
-            stopService(intent)
-            Toast.makeText(this, "Sidebar disembunyikan", Toast.LENGTH_SHORT).show()
-        } else {
-            if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(
-                    this,
-                    "Izinkan Display over other apps terlebih dahulu",
-                    Toast.LENGTH_LONG
-                ).show()
-
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:$packageName")
-                    )
-                )
-                return
-            }
-
-            prefs.edit().putBoolean("sidebar_enabled", true).apply()
-            startService(intent)
-            Toast.makeText(this, "Sidebar ditampilkan", Toast.LENGTH_SHORT).show()
-        }
-
-        invalidateOptionsMenu()
-    }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         return when(item.itemId) {
@@ -208,10 +195,6 @@ class MainActivity : AppCompatActivity() {
             }
             R.id.open_app_list -> {
                 startService(Intent(this, AppListWindow::class.java))
-                true
-            }
-            R.id.toggle_sidebar -> {
-                toggleSidebar()
                 true
             }
             R.id.settings -> {
