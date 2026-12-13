@@ -117,6 +117,11 @@
         <meta-data
             android:name="xposedscope"
             android:resource="@array/xposed_scope" />
-    </application>
+        <service
+        android:name=".manager.sidebar.SidebarService"
+        android:enabled="true"
+        android:exported="false" />
+
+</application>
 
 </manifest>
