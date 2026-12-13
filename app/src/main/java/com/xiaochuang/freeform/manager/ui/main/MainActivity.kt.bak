@@ -1,0 +1,248 @@
+package com.xiaochuang.freeform.manager.ui.main
+
+import android.app.ActivityManager
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.Log
+import android.util.TypedValue
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.widget.Toast
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.net.toUri
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.xiaochuang.freeform.BuildConfig
+import com.xiaochuang.freeform.R
+import com.xiaochuang.freeform.common.getAttr
+import com.xiaochuang.freeform.common.gson
+import com.xiaochuang.freeform.common.model.Config
+import com.xiaochuang.freeform.common.runMain
+import com.xiaochuang.freeform.databinding.ActivityMainBinding
+import com.xiaochuang.freeform.manager.applist.AppListWindow
+import com.xiaochuang.freeform.manager.sidebar.SidebarService
+import com.xiaochuang.freeform.manager.services.YAMFManagerProxy
+import com.xiaochuang.freeform.manager.ui.setting.SettingActivity
+import com.xiaochuang.freeform.manager.utils.TipUtil
+import com.xiaochuang.freeform.xposed.IOpenCountListener
+
+class MainActivity : AppCompatActivity() {
+
+    private var _binding: ActivityMainBinding? = null
+    private val binding get() = _binding
+    lateinit var config: Config
+    private val CODE_DRAW_OVER_OTHER_APP_PERMISSION = 2084
+
+    companion object {
+        const val TAG = "reYAMF_MainActivity"
+    }
+
+    private val openCountListener = object : IOpenCountListener.Stub() {
+        override fun onUpdate(count: Int) {
+            runMain {
+                binding?.tvOpenCount?.text = count.toString()
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        _binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding?.root)
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
+            val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom)
+            insets
+        }
+        val typedValue = TypedValue()
+        this@MainActivity.theme.resolveAttribute(android.R.attr.textColor, typedValue, true)
+        binding?.toolbar?.overflowIcon?.setTint(typedValue.data)
+
+        setSupportActionBar(binding?.toolbar)
+        supportActionBar?.setDisplayShowTitleEnabled(false)
+
+        YAMFManagerProxy.registerOpenCountListener(openCountListener)
+        initUi()
+
+        if (!Settings.canDrawOverlays(this)) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:$packageName")
+            )
+            startActivityForResult(intent, CODE_DRAW_OVER_OTHER_APP_PERMISSION)
+        } else {}
+    }
+
+    private fun initUi() {
+        config = gson.fromJson(YAMFManagerProxy.configJson, Config::class.java)
+        val buildTime = YAMFManagerProxy.buildTime
+        when(buildTime) {
+            0L -> {
+                binding?.apply {
+                    ivIcon.setImageResource(R.drawable.ic_error_outline_24)
+                    tvActive.setText(R.string.not_activated)
+                    tvVersion.visibility = View.GONE
+                    val colorError = theme.getAttr(com.google.android.material.R.attr.colorError).data
+                    val colorOnError = theme.getAttr(com.google.android.material.R.attr.colorOnError).data
+                    mcvStatus.setCardBackgroundColor(colorError)
+                    mcvStatus.outlineAmbientShadowColor = colorError
+                    mcvStatus.outlineSpotShadowColor = colorError
+                    tvActive.setTextColor(colorOnError)
+                    tvVersion.setTextColor(colorOnError)
+                    mcvInfo.visibility = View.GONE
+                    mcvStatus.setOnClickListener {
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle(R.string.not_activated_check_title)
+                            .setMessage(R.string.not_activated_check_message)
+                            .setPositiveButton(R.string.diagnose) { d, _ -> d.dismiss() }
+                            .show()
+                    }
+                }
+            }
+            BuildConfig.BUILD_TIME -> {
+                binding?.apply {
+                    ivIcon.setImageResource(R.drawable.ic_round_check_circle_24)
+                    tvActive.setText(R.string.activated)
+                    tvVersion.text = buildString {
+                        append(YAMFManagerProxy.versionName)
+                        append(" (${YAMFManagerProxy.versionCode})")
+                    }
+                }
+            }
+            else -> {
+                binding?.apply {
+                    ivIcon.setImageResource(R.drawable.ic_warning_amber_24)
+                    tvActive.setText(R.string.need_reboot)
+                    tvVersion.text = buildString {
+                        append("system: ${YAMFManagerProxy.versionName} (${YAMFManagerProxy.versionCode})\n")
+                        append("module: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    }
+                    mcvStatus.setCardBackgroundColor(MaterialColors.harmonizeWithPrimary(this@MainActivity, getColor(R.color.color_warning)))
+                    mcvStatus.setOnClickListener {
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle(R.string.need_reboot)
+                            .setMessage(R.string.need_reboot_message)
+                            .setPositiveButton(R.string.reboot) { _, _->
+                                TipUtil.showTip(this@MainActivity, "do it yourself")
+                            }
+                            .show()
+                    }
+                }
+            }
+        }
+
+        if (Build.VERSION.PREVIEW_SDK_INT != 0) {
+            binding?.systemVersion?.text = buildString {
+                append(Build.VERSION.CODENAME)
+                append("Preview (API ${Build.VERSION.SDK_INT})")
+            }
+        } else {
+            binding?.systemVersion?.text = buildString {
+                append(Build.VERSION.RELEASE)
+                append("(API ${Build.VERSION.SDK_INT})")
+            }
+        }
+        binding?.tvBuildType?.text = BuildConfig.BUILD_TYPE
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu?): Boolean {
+        menuInflater.inflate(R.menu.menu_main, menu)
+        menu?.findItem(R.id.toggle_sidebar)?.title =
+            if (isSidebarRunning()) "Sembunyikan Sidebar" else "Tampilkan Sidebar"
+        return true
+    }
+
+    private fun isSidebarRunning(): Boolean {
+        val manager = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        return manager.getRunningServices(Int.MAX_VALUE).any {
+            it.service.className == SidebarService::class.java.name
+        }
+    }
+
+    private fun toggleSidebar() {
+        val intent = Intent(this, SidebarService::class.java)
+
+        if (isSidebarRunning()) {
+            stopService(intent)
+            Toast.makeText(this, "Sidebar disembunyikan", Toast.LENGTH_SHORT).show()
+        } else {
+            if (!Settings.canDrawOverlays(this)) {
+                Toast.makeText(this, "Izinkan Display over other apps terlebih dahulu", Toast.LENGTH_LONG).show()
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:$packageName")
+                    )
+                )
+                return
+            }
+
+            startService(intent)
+            Toast.makeText(this, "Sidebar ditampilkan", Toast.LENGTH_SHORT).show()
+        }
+
+        invalidateOptionsMenu()
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        return when(item.itemId) {
+            R.id.new_window -> {
+                YAMFManagerProxy.createWindow()
+                true
+            }
+            R.id.open_app_list -> {
+                startService(Intent(this, AppListWindow::class.java))
+                true
+            }
+            R.id.toggle_sidebar -> {
+                toggleSidebar()
+                true
+            }
+            R.id.settings -> {
+                startActivity(Intent(this, SettingActivity::class.java))
+                true
+            }
+            R.id.github -> {
+                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    data = "https://github.com/baipinaaa/los-freeform".toUri()
+                })
+                true
+            }
+            R.id.current_to_window -> {
+                YAMFManagerProxy.currentToWindow()
+                true
+            }
+            else -> false
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == CODE_DRAW_OVER_OTHER_APP_PERMISSION) {
+            if (resultCode == RESULT_OK) {
+            } else {
+                Toast.makeText(
+                    this,
+                    "Draw over other app permission not available. Closing the application",
+                    Toast.LENGTH_SHORT
+                ).show()
+
+                finish()
+            }
+        } else {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        YAMFManagerProxy.unregisterOpenCountListener(openCountListener)
+    }
+}

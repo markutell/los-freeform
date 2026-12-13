@@ -169,13 +169,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun toggleSidebar() {
         val intent = Intent(this, SidebarService::class.java)
+        val prefs = getSharedPreferences("sidebar_settings", MODE_PRIVATE)
 
         if (isSidebarRunning()) {
+            prefs.edit().putBoolean("sidebar_enabled", false).apply()
             stopService(intent)
             Toast.makeText(this, "Sidebar disembunyikan", Toast.LENGTH_SHORT).show()
         } else {
             if (!Settings.canDrawOverlays(this)) {
-                Toast.makeText(this, "Izinkan Display over other apps terlebih dahulu", Toast.LENGTH_LONG).show()
+                Toast.makeText(
+                    this,
+                    "Izinkan Display over other apps terlebih dahulu",
+                    Toast.LENGTH_LONG
+                ).show()
+
                 startActivity(
                     Intent(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -185,6 +192,7 @@ class MainActivity : AppCompatActivity() {
                 return
             }
 
+            prefs.edit().putBoolean("sidebar_enabled", true).apply()
             startService(intent)
             Toast.makeText(this, "Sidebar ditampilkan", Toast.LENGTH_SHORT).show()
         }

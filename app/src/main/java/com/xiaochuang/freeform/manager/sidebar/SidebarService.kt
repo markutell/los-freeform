@@ -81,8 +81,38 @@ class SidebarService : LifecycleService() {
             cornerRadius = dp(radius).toFloat()
         }
 
+    private fun ensureForeground() {
+        val channelId = "los_freeform_sidebar"
+
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            val channel = android.app.NotificationChannel(
+                channelId,
+                "LOSFreeform Sidebar",
+                android.app.NotificationManager.IMPORTANCE_LOW
+            )
+            getSystemService(android.app.NotificationManager::class.java)
+                .createNotificationChannel(channel)
+        }
+
+        val builder = if (android.os.Build.VERSION.SDK_INT >= 26) {
+            android.app.Notification.Builder(this, channelId)
+        } else {
+            android.app.Notification.Builder(this)
+        }
+
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_menu_view)
+            .setContentTitle("LOSFreeform")
+            .setContentText("Sidebar sedang aktif")
+            .setOngoing(true)
+            .build()
+
+        startForeground(1001, notification)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        ensureForeground()
 
         if (!android.provider.Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "Izinkan Display over other apps", Toast.LENGTH_LONG).show()
