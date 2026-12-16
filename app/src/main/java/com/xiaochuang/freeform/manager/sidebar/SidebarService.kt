@@ -528,8 +528,6 @@ class SidebarService : LifecycleService() {
     private inner class DragListener : View.OnTouchListener {
         private var startX = 0f
         private var startY = 0f
-        private var initialX = 0
-        private var initialY = 0
         private var moved = false
         private var gestureTriggered = false
         private var gestureMode = "double_tap"
@@ -553,9 +551,6 @@ class SidebarService : LifecycleService() {
                 MotionEvent.ACTION_DOWN -> {
                     startX = event.rawX
                     startY = event.rawY
-                    initialX = params.x
-                    initialY = params.y
-
                     moved = false
                     gestureTriggered = false
 
@@ -607,18 +602,8 @@ class SidebarService : LifecycleService() {
                         touchHandler.removeCallbacks(longPressAction)
                     }
 
-                    // Gerakan selain swipe pemanggilan tetap bisa
-                    // digunakan untuk memindahkan posisi handle.
-                    if (moved && !gestureTriggered) {
-                        params.x = initialX + if (rightSide) -dx else dx
-                        params.y = initialY + dy
-
-                        if (attached) {
-                            try {
-                                wm.updateViewLayout(root, params)
-                            } catch (_: Exception) {}
-                        }
-                    }
+                    // Posisi sidebar dikunci.
+                    // Gerakan jari hanya dipakai untuk deteksi gesture.
 
                     return true
                 }
