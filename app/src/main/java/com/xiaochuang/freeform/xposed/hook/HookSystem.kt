@@ -90,7 +90,7 @@ class HookSystem : IXposedHookZygoteInit, IXposedHookLoadPackage {
                 val intent = it.args.firstOrNull { a -> a is Intent } as? Intent
                 if (intent?.action == HookLauncher.ACTION_RECEIVE_LAUNCHER_CONFIG) {
                     log(TAG, "checkBroadcastFromSystem(AMS): allow ${intent.action}")
-                    it.result = defaultReturnValue(it.method.returnType)
+                    it.result = defaultReturnValue((it.method as? java.lang.reflect.Method)?.returnType ?: java.lang.Void.TYPE)
                 }
             }
         }.onFailure {
@@ -104,7 +104,7 @@ class HookSystem : IXposedHookZygoteInit, IXposedHookLoadPackage {
                 val intent = it.args.firstOrNull { a -> a is Intent } as? Intent
                 if (intent?.action == HookLauncher.ACTION_RECEIVE_LAUNCHER_CONFIG) {
                     log(TAG, "checkBroadcastFromSystem(BroadcastController): allow ${intent.action}")
-                    it.result = defaultReturnValue(it.method.returnType)
+                    it.result = defaultReturnValue((it.method as? java.lang.reflect.Method)?.returnType ?: java.lang.Void.TYPE)
                 }
             }
         }.onFailure {
