@@ -22,6 +22,19 @@ import de.robv.android.xposed.callbacks.XC_LoadPackage
 import kotlin.concurrent.thread
 
 
+private fun defaultReturnValue(returnType: Class<*>): Any? = when (returnType) {
+    java.lang.Void.TYPE -> null
+    java.lang.Integer.TYPE -> 0
+    java.lang.Long.TYPE -> 0L
+    java.lang.Boolean.TYPE -> true
+    java.lang.Short.TYPE -> 0.toShort()
+    java.lang.Byte.TYPE -> 0.toByte()
+    java.lang.Character.TYPE -> '\u0000'
+    java.lang.Float.TYPE -> 0f
+    java.lang.Double.TYPE -> 0.0
+    else -> null
+}
+
 class HookSystem : IXposedHookZygoteInit, IXposedHookLoadPackage {
     companion object {
         private const val TAG = "reYAMF_HookSystem"
@@ -58,22 +71,26 @@ class HookSystem : IXposedHookZygoteInit, IXposedHookLoadPackage {
          }
 
          var activityManagerServiceSystemReadyHook: XC_MethodHook.Unhook? = null
-         activityManagerServiceSystemReadyHook = findMethod("com.android.server.am.ActivityManagerService") {
-             name == "systemReady"
-         }.hookAfter {
-             activityManagerServiceSystemReadyHook?.unhook()
-             YAMFManager.activityManagerService = it.thisObject
-             YAMFManager.systemReady()
-             log(TAG, "system ready")
-         }
+         runCatching {
+             activityManagerServiceSystemReadyHook = findMethod("com.android.server.am.ActivityManagerService") {
+                 name == "systemReady" && parameterTypes.size == 1 && Runnable::class.java.isAssignableFrom(parameterTypes[0])
+             }.hookAfter {
+                 runCatching {
+                     activityManagerServiceSystemReadyHook?.unhook()
+                     YAMFManager.activityManagerService = it.thisObject
+                     YAMFManager.systemReady()
+                     log(TAG, "system ready")
+                 }.onFailure { e -> log(TAG, "systemReady body failed", e) }
+             }
+         }.onFailure { e -> log(TAG, "systemReady hook install failed", e) }
         runCatching {
             findMethod("com.android.server.am.ActivityManagerService") {
-                name == "checkBroadcastFromSystem"
+                name == "checkBroadcastFromSystem" && parameterTypes.any { it == Intent::class.java }
             }.hookBefore {
-                val intent = it.args[0] as Intent
-                if (intent.action == HookLauncher.ACTION_RECEIVE_LAUNCHER_CONFIG) {
+                val intent = it.args.firstOrNull { a -> a is Intent } as? Intent
+                if (intent?.action == HookLauncher.ACTION_RECEIVE_LAUNCHER_CONFIG) {
                     log(TAG, "checkBroadcastFromSystem(AMS): allow ${intent.action}")
-                    it.result = Unit
+                    it.result = defaultReturnValue(it.method.returnType)
                 }
             }
         }.onFailure {
@@ -82,12 +99,12 @@ class HookSystem : IXposedHookZygoteInit, IXposedHookLoadPackage {
 
         runCatching {
             findMethod("com.android.server.am.BroadcastController") {
-                name == "checkBroadcastFromSystem"
+                name == "checkBroadcastFromSystem" && parameterTypes.any { it == Intent::class.java }
             }.hookBefore {
-                val intent = it.args[0] as Intent
-                if (intent.action == HookLauncher.ACTION_RECEIVE_LAUNCHER_CONFIG) {
+                val intent = it.args.firstOrNull { a -> a is Intent } as? Intent
+                if (intent?.action == HookLauncher.ACTION_RECEIVE_LAUNCHER_CONFIG) {
                     log(TAG, "checkBroadcastFromSystem(BroadcastController): allow ${intent.action}")
-                    it.result = Unit
+                    it.result = defaultReturnValue(it.method.returnType)
                 }
             }
         }.onFailure {
@@ -107,9 +124,11 @@ class HookSystem : IXposedHookZygoteInit, IXposedHookLoadPackage {
                 String::class.java,
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
-                        val thisObject = param.thisObject
-                        val displayId = XposedHelpers.getIntField(thisObject, "mDisplayId")
-                        YAMFManager.currentDisplayId = displayId
+                        runCatching {
+                            val thisObject = param.thisObject
+                            val displayId = XposedHelpers.getIntField(thisObject, "mDisplayId")
+                            YAMFManager.currentDisplayId = displayId
+                        }.onFailure { e -> log(TAG, "requestFocus body failed", e) }
                     }
                 }
             )
