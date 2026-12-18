@@ -72,17 +72,31 @@ class HookSystem : IXposedHookZygoteInit, IXposedHookLoadPackage {
 
          var activityManagerServiceSystemReadyHook: XC_MethodHook.Unhook? = null
          runCatching {
-             activityManagerServiceSystemReadyHook = findMethod("com.android.server.am.ActivityManagerService") {
-                 name == "systemReady" && parameterTypes.size == 1 && Runnable::class.java.isAssignableFrom(parameterTypes[0])
-             }.hookAfter {
-                 runCatching {
-                     activityManagerServiceSystemReadyHook?.unhook()
-                     YAMFManager.activityManagerService = it.thisObject
-                     YAMFManager.systemReady()
-                     log(TAG, "system ready")
-                 }.onFailure { e -> log(TAG, "systemReady body failed", e) }
+             val amsClass = lpparam.classLoader.loadClass("com.android.server.am.ActivityManagerService")
+             val allSystemReady = amsClass.declaredMethods.filter { it.name == "systemReady" }
+             val overloadSummary = allSystemReady.map { m -> m.parameterTypes.map { it.simpleName }.joinToString(",") }
+             log(TAG, "systemReady overloads: ${allSystemReady.size} -> $overloadSummary")
+             val candidates = allSystemReady.filter { m -> m.parameterTypes.any { p -> Runnable::class.java.isAssignableFrom(p) } }
+             log(TAG, "systemReady candidates with Runnable: ${candidates.size}")
+             val hooks = mutableListOf<XC_MethodHook.Unhook>()
+             candidates.forEach { method ->
+                 hooks.add(XposedBridge.hookMethod(method, object : XC_MethodHook() {
+                     override fun afterHookedMethod(param: MethodHookParam) {
+                         runCatching {
+                             hooks.forEach { it.unhook() }
+                             YAMFManager.activityManagerService = param.thisObject
+                             YAMFManager.systemReady()
+                             val m = param.method as? java.lang.reflect.Method
+                             val paramCount = m?.parameterTypes?.size ?: -1
+                             log(TAG, "system ready (param count=$paramCount)")
+                         }.onFailure { e -> log(TAG, "systemReady body failed", e) }
+                     }
+                 }))
              }
-         }.onFailure { e -> log(TAG, "systemReady hook install failed", e) }
+             if (candidates.isEmpty()) {
+                 log(TAG, "systemReady hook install failed: no candidates with Runnable param")
+             }
+         }.onFailure { e -> log(TAG, "systemReady hook setup failed", e) }
         runCatching {
             findMethod("com.android.server.am.ActivityManagerService") {
                 name == "checkBroadcastFromSystem" && parameterTypes.any { it == Intent::class.java }
