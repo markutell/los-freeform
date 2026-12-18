@@ -20,3 +20,10 @@ local.properties
 build/
 app/build/
 *.apk
+
+# Backup files
+*.bak
+*.bak2.*
+*.before-*
+*.gesture-backup
+*.sidebar-backup
