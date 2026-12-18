@@ -47,6 +47,8 @@ object Instances {
         get() = activityManagerService.getObjectAs("mUiContext")
 
 
+    fun isUserManagerInitialized(): Boolean = ::userManager.isInitialized
+
     fun init(activityManagerService: Any) {
         Instances.activityManagerService = activityManagerService
         systemContext = activityManagerService.getObjectAs("mContext")

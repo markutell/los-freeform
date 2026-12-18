@@ -238,7 +238,7 @@ object YAMFManager : IYAMFManager.Stub() {
 
     private fun getAppListAsyncWithRetry(callback: IAppListCallback, retry: Int) {
         runMain {
-            if (!Instances::userManager.isInitialized) {
+            if (!Instances.isUserManagerInitialized()) {
                 if (retry < 40) {
                     Log.w(TAG, "getAppListAsync: userManager not ready, retry=$retry")
                     Handler(Looper.getMainLooper()).postDelayed({
