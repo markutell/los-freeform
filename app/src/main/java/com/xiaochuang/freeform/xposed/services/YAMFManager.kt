@@ -14,6 +14,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -231,7 +233,23 @@ object YAMFManager : IYAMFManager.Stub() {
     }
 
     override fun getAppListAsync(callback: IAppListCallback) {
+        getAppListAsyncWithRetry(callback, 0)
+    }
+
+    private fun getAppListAsyncWithRetry(callback: IAppListCallback, retry: Int) {
         runMain {
+            if (!Instances::userManager.isInitialized) {
+                if (retry < 40) {
+                    Log.w(TAG, "getAppListAsync: userManager not ready, retry=$retry")
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        getAppListAsyncWithRetry(callback, retry + 1)
+                    }, 500)
+                } else {
+                    Log.e(TAG, "getAppListAsync: userManager never initialized after $retry retries")
+                    runCatching { callback.onAppListFinished() }
+                }
+                return@runMain
+            }
             var apps: List<ActivityInfo>
             val showApps: MutableList<AppInfo> = mutableListOf()
             val users = mutableMapOf<Int, String>()
